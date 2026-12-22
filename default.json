@@ -15,12 +15,12 @@
     {
       "groupName": "non-major updates",
       "matchUpdateTypes": ["minor", "patch"],
-      "automerge": false
+      "automerge": true
     },
     {
       "groupName": "github-actions",
       "matchManagers": ["github-actions"],
-      "automerge": false
+      "automerge": true
     },
     {
       "matchDatasources": ["go"],
