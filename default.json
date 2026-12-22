@@ -1,0 +1,31 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "schedule:weekly",
+    ":preserveSemverRanges"
+  ],
+  "timezone": "America/Denver",
+  "minimumReleaseAge": "7 days",
+  "prConcurrentLimit": 4,
+  "prHourlyLimit": 2,
+  "labels": ["dependencies"],
+  "postUpdateOptions": ["gomodTidy"],
+  "packageRules": [
+    {
+      "groupName": "non-major updates",
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": false
+    },
+    {
+      "groupName": "github-actions",
+      "matchManagers": ["github-actions"],
+      "automerge": false
+    },
+    {
+      "matchDatasources": ["go"],
+      "matchPackagePrefixes": ["github.com/efarrer/"],
+      "enabled": false
+    }
+  ]
+}
