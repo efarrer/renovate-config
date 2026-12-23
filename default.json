@@ -9,34 +9,77 @@
   "minimumReleaseAge": "7 days",
   "prConcurrentLimit": 4,
   "prHourlyLimit": 2,
-  "labels": ["dependencies"],
-  "postUpdateOptions": ["gomodTidy"],
+  "labels": [
+    "dependencies"
+  ],
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
   "packageRules": [
     {
       "groupName": "go (non-major)",
-      "matchManagers": ["gomod"],
-      "matchUpdateTypes": ["minor", "patch"],
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "automerge": true
     },
     {
       "groupName": "gradle (non-major)",
-      "matchManagers": ["gradle"],
-      "matchUpdateTypes": ["minor", "patch"],
-      "automerge": true
+      "matchManagers": [
+        "gradle"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "automerge": true,
+      "excludePackageNames": [
+        "com.android.application",
+        "com.android.library",
+        "com.android.test",
+        "com.android.dynamic-feature",
+        "com.android.tools.build:gradle"
+      ]
+    },
+    {
+      "groupName": "android-gradle-plugin",
+      "matchManagers": [
+        "gradle"
+      ],
+      "matchPackageNames": [
+        "com.android.application",
+        "com.android.library",
+        "com.android.test",
+        "com.android.dynamic-feature",
+        "com.android.tools.build:gradle"
+      ],
+      "automerge": false
     },
     {
       "groupName": "gradle-wrapper",
-      "matchManagers": ["gradle-wrapper"],
+      "matchManagers": [
+        "gradle-wrapper"
+      ],
       "automerge": false
     },
     {
       "groupName": "github-actions",
-      "matchManagers": ["github-actions"],
+      "matchManagers": [
+        "github-actions"
+      ],
       "automerge": true
     },
     {
-      "matchDatasources": ["go"],
-      "matchPackagePrefixes": ["github.com/efarrer/"],
+      "matchDatasources": [
+        "go"
+      ],
+      "matchPackagePrefixes": [
+        "github.com/efarrer/"
+      ],
       "enabled": false
     }
   ]
