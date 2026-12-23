@@ -38,11 +38,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Configure private Go modules
-        if: secrets.SHARED_DEPS_TOKEN != ''
         env:
           SHARED_DEPS_TOKEN: ${{ secrets.SHARED_DEPS_TOKEN }}
         run: |
-          git config --global url."https://x-access-token:${SHARED_DEPS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          if [ -n "$SHARED_DEPS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SHARED_DEPS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
