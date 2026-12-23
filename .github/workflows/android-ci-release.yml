@@ -105,7 +105,7 @@ jobs:
         if: inputs.needs-companion
         run: ln -sfn "$GITHUB_WORKSPACE/_deps/tailnet-companion-android/tailnet-companion" "$GITHUB_WORKSPACE/${{ inputs.companion-link-path }}"
       - name: Cache Maven/Robolectric jars
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.m2/repository
           key: ${{ runner.os }}-m2-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*') }}
