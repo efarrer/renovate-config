@@ -45,7 +45,7 @@ jobs:
             git config --global url."https://x-access-token:${SHARED_DEPS_TOKEN}@github.com/".insteadOf "https://github.com/"
           fi
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ inputs.go-version-file }}
           cache-dependency-path: ${{ inputs.cache-dependency-path }}
