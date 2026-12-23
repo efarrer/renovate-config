@@ -13,9 +13,21 @@
   "postUpdateOptions": ["gomodTidy"],
   "packageRules": [
     {
-      "groupName": "non-major updates",
+      "groupName": "go (non-major)",
+      "matchManagers": ["gomod"],
       "matchUpdateTypes": ["minor", "patch"],
       "automerge": true
+    },
+    {
+      "groupName": "gradle (non-major)",
+      "matchManagers": ["gradle"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
+      "groupName": "gradle-wrapper",
+      "matchManagers": ["gradle-wrapper"],
+      "automerge": false
     },
     {
       "groupName": "github-actions",
