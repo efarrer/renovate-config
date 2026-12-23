@@ -1,22 +1,12 @@
-# renovate-config
+# Shared Renovate, CI & Release Configuration (`efarrer`)
 
-Shared [Renovate](https://docs.renovatebot.com/) preset for `efarrer` repositories.
+Central configuration and reusable workflows for `efarrer` projects:
 
-## Usage
-
-Add a `renovate.json` to any repository:
-
-```json
-{
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>efarrer/renovate-config"]
-}
-```
-
-## Defaults
-
-- **Schedule:** Weekly (`America/Denver`)
-- **Supply-chain cooldown:** `minimumReleaseAge: "7 days"`
-- **Grouping:** Minor/patch updates grouped into one PR (`non-major updates`); GitHub Actions grouped separately (`github-actions`); major updates kept isolated.
-- **Auto-merge:** Disabled globally by default (`automerge: false`). Flip `automerge` to `true` in `default.json` once required CI checks are enabled.
-- **Private internal Go modules:** `github.com/efarrer/*` modules are excluded from automatic Go datasource polling to prevent lookup errors on private shared repos.
+- **`default.json`**: Shared Mend Renovate preset (`"extends": ["github>efarrer/renovate-config"]`):
+  - Weekly schedule (`America/Denver`), `minimumReleaseAge: "7 days"`.
+  - Grouped non-major `gomod`, `gradle`, and `github-actions` PRs with `automerge: true`.
+  - Isolated `android-gradle-plugin` (`com.android.*`), `gradle-wrapper`, and major updates (`automerge: false`).
+  - Ignores `github.com/efarrer/*` during Go module polling.
+- **`.github/workflows/go-ci.yml`**: Reusable Go `vet` + `test` workflow (with optional `SHARED_DEPS_TOKEN`, `apt-packages`, `drop-replace`, `pre-test-cmd`).
+- **`.github/workflows/android-ci-release.yml`**: Reusable Android/Wear unit test workflow that caches `~/.m2/repository` and, when `release-enabled: true` on `main`/`master`, builds, signs, verifies (`aapt2` + `apksigner`), and uploads APKs + `playstore-release.json` to the rolling **`latest-apk`** GitHub Release.
+- **`bootstrap-repo.sh`**: Helper to configure `PLAYSTORE_KEYSTORE_*` / `SHARED_DEPS_TOKEN` GitHub secrets and register new repos in `/home/pi/.config/pi-autodeploy/config.json`.
