@@ -232,6 +232,9 @@ jobs:
           verify_and_stage() {
             local platform="$1" src_rel="$2" exp_code="$3" exp_name="$4"
             local src="$GITHUB_WORKSPACE/$INPUT_WORKDIR/$src_rel"
+            if [[ "$src_rel" = /* ]]; then
+              src="$src_rel"
+            fi
             [ -f "$src" ] || { echo "Missing APK: $src" >&2; exit 1; }
             local badging pkg code name cert_info cert_sha
             badging=$("$AAPT2_BIN" dump badging "$src" | sed -n '1p')
