@@ -1,0 +1,327 @@
+name: Reusable Android CI and Playstore Release
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        type: string
+        default: '.'
+      java-version:
+        type: string
+        default: '21'
+      needs-companion:
+        type: boolean
+        default: false
+      companion-link-path:
+        type: string
+        default: 'android/tailnet-companion'
+      test-tasks:
+        type: string
+        required: true
+      release-enabled:
+        type: boolean
+        default: false
+      slug:
+        type: string
+        default: ''
+      app-name:
+        type: string
+        default: ''
+      description:
+        type: string
+        default: ''
+      package-name:
+        type: string
+        default: ''
+      icon-path:
+        type: string
+        default: ''
+      launch-activity:
+        type: string
+        default: ''
+      grants:
+        type: string
+        default: ''
+      appops:
+        type: string
+        default: ''
+      is-self:
+        type: boolean
+        default: false
+      phone-task:
+        type: string
+        default: ''
+      phone-apk-path:
+        type: string
+        default: ''
+      wear-task:
+        type: string
+        default: ''
+      wear-apk-path:
+        type: string
+        default: ''
+      phone-version-file:
+        type: string
+        default: ''
+      wear-version-file:
+        type: string
+        default: ''
+      min-phone-code:
+        type: number
+        default: 0
+      min-wear-code:
+        type: number
+        default: 0
+      use-repo-keystore:
+        type: boolean
+        default: false
+    secrets:
+      SHARED_DEPS_TOKEN:
+        required: false
+      PLAYSTORE_KEYSTORE_B64:
+        required: false
+      PLAYSTORE_KEYSTORE_PASSWORD:
+        required: false
+      PLAYSTORE_KEY_ALIAS:
+        required: false
+      PLAYSTORE_KEY_PASSWORD:
+        required: false
+
+jobs:
+  android:
+    name: Android Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Checkout tailnet-companion-android
+        if: inputs.needs-companion
+        uses: actions/checkout@v4
+        with:
+          repository: efarrer/tailnet-companion-android
+          token: ${{ secrets.SHARED_DEPS_TOKEN || github.token }}
+          path: _deps/tailnet-companion-android
+      - name: Link tailnet-companion module
+        if: inputs.needs-companion
+        run: ln -sfn "$GITHUB_WORKSPACE/_deps/tailnet-companion-android/tailnet-companion" "$GITHUB_WORKSPACE/${{ inputs.companion-link-path }}"
+      - name: Cache Maven/Robolectric jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-m2-${{ hashFiles('**/libs.versions.toml', '**/*.gradle*') }}
+          restore-keys: |
+            ${{ runner.os }}-m2-
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Run unit tests
+        working-directory: ${{ inputs.working-directory }}
+        run: chmod +x gradlew && ./gradlew -Dorg.gradle.java.home="$JAVA_HOME" ${{ inputs.test-tasks }} --no-daemon
+
+      - name: Build, verify, and publish GitHub Release APKs
+        if: >-
+          inputs.release-enabled &&
+          github.event_name == 'push' &&
+          (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAYSTORE_KEYSTORE_B64: ${{ secrets.PLAYSTORE_KEYSTORE_B64 }}
+          PLAYSTORE_KEYSTORE_PASSWORD: ${{ secrets.PLAYSTORE_KEYSTORE_PASSWORD }}
+          PLAYSTORE_KEY_ALIAS: ${{ secrets.PLAYSTORE_KEY_ALIAS }}
+          PLAYSTORE_KEY_PASSWORD: ${{ secrets.PLAYSTORE_KEY_PASSWORD }}
+          INPUT_SLUG: ${{ inputs.slug }}
+          INPUT_APP_NAME: ${{ inputs.app-name }}
+          INPUT_DESCRIPTION: ${{ inputs.description }}
+          INPUT_PACKAGE_NAME: ${{ inputs.package-name }}
+          INPUT_ICON_PATH: ${{ inputs.icon-path }}
+          INPUT_LAUNCH_ACTIVITY: ${{ inputs.launch-activity }}
+          INPUT_GRANTS: ${{ inputs.grants }}
+          INPUT_APPOPS: ${{ inputs.appops }}
+          INPUT_IS_SELF: ${{ inputs.is-self }}
+          INPUT_WORKDIR: ${{ inputs.working-directory }}
+          INPUT_PHONE_TASK: ${{ inputs.phone-task }}
+          INPUT_PHONE_APK: ${{ inputs.phone-apk-path }}
+          INPUT_WEAR_TASK: ${{ inputs.wear-task }}
+          INPUT_WEAR_APK: ${{ inputs.wear-apk-path }}
+          INPUT_PHONE_VER_FILE: ${{ inputs.phone-version-file }}
+          INPUT_WEAR_VER_FILE: ${{ inputs.wear-version-file }}
+          INPUT_MIN_PHONE_CODE: ${{ inputs.min-phone-code }}
+          INPUT_MIN_WEAR_CODE: ${{ inputs.min-wear-code }}
+          INPUT_USE_REPO_KS: ${{ inputs.use-repo-keystore }}
+        run: |
+          set -euo pipefail
+          if [ "$INPUT_USE_REPO_KS" != "true" ]; then
+            if [ -z "${PLAYSTORE_KEYSTORE_B64:-}" ] || [ -z "${PLAYSTORE_KEYSTORE_PASSWORD:-}" ] || [ -z "${PLAYSTORE_KEY_PASSWORD:-}" ]; then
+              echo "Skipping APK release: PLAYSTORE_KEYSTORE_* secrets not configured."
+              exit 0
+            fi
+            printf '%s' "$PLAYSTORE_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/playstore.jks"
+            chmod 600 "$RUNNER_TEMP/playstore.jks"
+            export PLAYSTORE_KEYSTORE_PATH="$RUNNER_TEMP/playstore.jks"
+            export PLAYSTORE_KEY_ALIAS="${PLAYSTORE_KEY_ALIAS:-personal-playstore}"
+          fi
+
+          eval "$(python3 - <<'PY'
+          import os, re, shlex
+
+          def parse_ver(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+              cm = re.search(r"versionCode\s*=.*?\?:\s*(\d+)", txt) or re.search(r"versionCode\s*=\s*(\d+)", txt)
+              nm = re.search(r'versionName\s*=.*?\?:\s*"([^"]+)"', txt) or re.search(r'versionName\s*=\s*"([^"]+)"', txt)
+              if not cm or not nm:
+                  raise SystemExit(f"Could not parse versionCode/versionName in {path}")
+              return int(cm.group(1)), nm.group(1)
+
+          def bump_patch(name, delta):
+              parts = name.split(".")
+              parts[-1] = str(int(parts[-1]) + delta)
+              return ".".join(parts)
+
+          run_num = int(os.environ["GITHUB_RUN_NUMBER"])
+          p_code, p_name = parse_ver(os.environ["INPUT_PHONE_VER_FILE"])
+          min_p = int(float(os.environ.get("INPUT_MIN_PHONE_CODE") or 0))
+          next_p_code = max(p_code, min_p) + run_num
+          next_p_name = bump_patch(p_name, run_num)
+          print(f"NEXT_PHONE_CODE={shlex.quote(str(next_p_code))}")
+          print(f"NEXT_PHONE_NAME={shlex.quote(next_p_name)}")
+
+          w_file = os.environ.get("INPUT_WEAR_VER_FILE", "").strip()
+          if w_file:
+              w_code, w_name = parse_ver(w_file)
+              min_w = int(float(os.environ.get("INPUT_MIN_WEAR_CODE") or 0))
+              next_w_code = max(w_code, min_w) + run_num
+              next_w_name = bump_patch(w_name, run_num)
+          else:
+              next_w_code, next_w_name = next_p_code, next_p_name
+          print(f"NEXT_WEAR_CODE={shlex.quote(str(next_w_code))}")
+          print(f"NEXT_WEAR_NAME={shlex.quote(str(next_w_name))}")
+          PY
+          )"
+
+          pushd "$INPUT_WORKDIR" >/dev/null
+          GRADLE_ARGS=(
+            -Dorg.gradle.java.home="$JAVA_HOME"
+            --no-daemon
+            -PversionCode="$NEXT_PHONE_CODE"
+            -PversionName="$NEXT_PHONE_NAME"
+            -PphoneVersionCode="$NEXT_PHONE_CODE"
+            -PphoneVersionName="$NEXT_PHONE_NAME"
+            -PwearVersionCode="$NEXT_WEAR_CODE"
+            -PwearVersionName="$NEXT_WEAR_NAME"
+          )
+          TASKS=()
+          [ -n "$INPUT_PHONE_TASK" ] && TASKS+=("$INPUT_PHONE_TASK")
+          [ -n "$INPUT_WEAR_TASK" ] && TASKS+=("$INPUT_WEAR_TASK")
+          ./gradlew "${TASKS[@]}" "${GRADLE_ARGS[@]}"
+          popd >/dev/null
+
+          ANDROID_SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT2_BIN=$(find "$ANDROID_SDK/build-tools" -name "aapt2" 2>/dev/null | sort -V | tail -n 1)
+          APKSIGNER_BIN=$(find "$ANDROID_SDK/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1)
+          [ -x "$AAPT2_BIN" ] && [ -x "$APKSIGNER_BIN" ]
+
+          OUT_DIR="$RUNNER_TEMP/release-assets"
+          mkdir -p "$OUT_DIR"
+          ASSETS=()
+
+          verify_and_stage() {
+            local platform="$1" src_rel="$2" exp_code="$3" exp_name="$4"
+            local src="$GITHUB_WORKSPACE/$INPUT_WORKDIR/$src_rel"
+            [ -f "$src" ] || { echo "Missing APK: $src" >&2; exit 1; }
+            local badging pkg code name cert_info cert_sha
+            badging=$("$AAPT2_BIN" dump badging "$src" | sed -n '1p')
+            pkg=$(echo "$badging" | sed -n "s/.*package: name='\([^']*\)'.*/\1/p")
+            code=$(echo "$badging" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+            name=$(echo "$badging" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+            [ "$pkg" = "$INPUT_PACKAGE_NAME" ] || { echo "Pkg mismatch ($platform): $pkg != $INPUT_PACKAGE_NAME" >&2; exit 1; }
+            [ "$code" = "$exp_code" ] || { echo "Code mismatch ($platform): $code != $exp_code" >&2; exit 1; }
+            [ "$name" = "$exp_name" ] || { echo "Name mismatch ($platform): $name != $exp_name" >&2; exit 1; }
+            cert_info=$("$APKSIGNER_BIN" verify --print-certs "$src")
+            if [ "$INPUT_USE_REPO_KS" != "true" ] && echo "$cert_info" | grep -qi "Android Debug"; then
+              echo "Refusing Android Debug signed APK ($platform)" >&2
+              exit 1
+            fi
+            local dest="$OUT_DIR/${INPUT_SLUG}-${platform}-release.apk"
+            cp "$src" "$dest"
+            ASSETS+=("$dest")
+          }
+
+          PHONE_ASSET=""
+          PHONE_SHA=""
+          WEAR_ASSET=""
+          WEAR_SHA=""
+          if [ -n "$INPUT_PHONE_APK" ]; then
+            verify_and_stage "phone" "$INPUT_PHONE_APK" "$NEXT_PHONE_CODE" "$NEXT_PHONE_NAME"
+            PHONE_ASSET="${INPUT_SLUG}-phone-release.apk"
+            PHONE_SHA=$(sha256sum "$OUT_DIR/$PHONE_ASSET" | awk '{print $1}')
+          fi
+          if [ -n "$INPUT_WEAR_APK" ]; then
+            verify_and_stage "watch" "$INPUT_WEAR_APK" "$NEXT_WEAR_CODE" "$NEXT_WEAR_NAME"
+            WEAR_ASSET="${INPUT_SLUG}-watch-release.apk"
+            WEAR_SHA=$(sha256sum "$OUT_DIR/$WEAR_ASSET" | awk '{print $1}')
+          fi
+
+          ICON_ASSET=""
+          if [ -n "$INPUT_ICON_PATH" ] && [ -f "$GITHUB_WORKSPACE/$INPUT_ICON_PATH" ]; then
+            ICON_ASSET="${INPUT_SLUG}-icon.png"
+            cp "$GITHUB_WORKSPACE/$INPUT_ICON_PATH" "$OUT_DIR/$ICON_ASSET"
+            ASSETS+=("$OUT_DIR/$ICON_ASSET")
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%s "$GITHUB_SHA" | head -c 200)
+          MANIFEST="$OUT_DIR/playstore-release.json"
+          PHONE_SHA="$PHONE_SHA" PHONE_ASSET="$PHONE_ASSET" WEAR_SHA="$WEAR_SHA" WEAR_ASSET="$WEAR_ASSET" \
+          ICON_ASSET="$ICON_ASSET" COMMIT_MSG="$COMMIT_MSG" \
+          NEXT_PHONE_CODE="$NEXT_PHONE_CODE" NEXT_PHONE_NAME="$NEXT_PHONE_NAME" \
+          NEXT_WEAR_CODE="$NEXT_WEAR_CODE" NEXT_WEAR_NAME="$NEXT_WEAR_NAME" \
+          python3 - "$MANIFEST" <<'PY'
+          import json, os, sys
+
+          manifest = {
+              "slug": os.environ["INPUT_SLUG"],
+              "display_name": os.environ.get("INPUT_APP_NAME", ""),
+              "description": os.environ.get("INPUT_DESCRIPTION", ""),
+              "package_name": os.environ["INPUT_PACKAGE_NAME"],
+              "commit": os.environ["GITHUB_SHA"],
+              "release_notes": f"{os.environ['COMMIT_MSG']} (CI #{os.environ['GITHUB_RUN_NUMBER']})",
+              "is_self": os.environ.get("INPUT_IS_SELF") == "true",
+              "icon_asset": os.environ.get("ICON_ASSET", ""),
+              "artifacts": {},
+          }
+          if os.environ.get("PHONE_ASSET"):
+              manifest["artifacts"]["phone"] = {
+                  "asset": os.environ["PHONE_ASSET"],
+                  "version_code": int(os.environ["NEXT_PHONE_CODE"]),
+                  "version_name": os.environ["NEXT_PHONE_NAME"],
+                  "sha256": os.environ["PHONE_SHA"],
+              }
+          if os.environ.get("WEAR_ASSET"):
+              manifest["artifacts"]["watch"] = {
+                  "asset": os.environ["WEAR_ASSET"],
+                  "version_code": int(os.environ["NEXT_WEAR_CODE"]),
+                  "version_name": os.environ["NEXT_WEAR_NAME"],
+                  "sha256": os.environ["WEAR_SHA"],
+                  "launch_activity": os.environ.get("INPUT_LAUNCH_ACTIVITY", ""),
+                  "grants": os.environ.get("INPUT_GRANTS", ""),
+                  "appops": os.environ.get("INPUT_APPOPS", ""),
+              }
+          with open(sys.argv[1], "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2)
+              f.write("\n")
+          PY
+          ASSETS+=("$MANIFEST")
+
+          if ! gh release view latest-apk >/dev/null 2>&1; then
+            gh release create latest-apk "${ASSETS[@]}" \
+              --title "Latest Automated APK" \
+              --notes "Automated release APKs built on $GITHUB_REF_NAME ($GITHUB_SHA)." \
+              --target "$GITHUB_SHA"
+          else
+            gh release edit latest-apk --target "$GITHUB_SHA" --notes "Latest build: $GITHUB_SHA (CI #$GITHUB_RUN_NUMBER)"
+            gh release upload latest-apk "${ASSETS[@]}" --clobber
+          fi
